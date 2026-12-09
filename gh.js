@@ -25,12 +25,13 @@ export async function rateRemaining(token) {
   return r.resources.core.remaining;
 }
 
-export async function loadRepo({ owner, repo, ref }, token) {
+export async function loadRepo({ owner, repo, ref }, token, onStep) {
   let info = null;
   if (!ref) {
     info = await gh(`/repos/${owner}/${repo}`, token);
     ref = info.default_branch;
   }
+  if (onStep) onStep('tree');
   const tree = await gh(`/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`, token);
   return { owner, repo, ref, info, tree: tree.tree, truncated: !!tree.truncated };
 }

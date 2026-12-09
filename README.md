@@ -24,7 +24,8 @@ Hover for a name, click a building for details and a link to the file, click a d
 - **Search and zoom:** find any file or folder, and the camera flies to it.
 - **Filters:** hide lockfiles, images/fonts/archives, vendored or build folders, or tests; or show a single language.
 - **History:** read the last N commits to unlock churn heights, age and author colors.
-- **Time-lapse:** watch the repo grow commit by commit; files touched by the current commit flash white.
+- **Build animation:** a loading sequence while the repo is fetched, then districts spread out and buildings rise into place.
+- **Time-lapse:** tick **⏱ Time-lapse** next to *Build city* to replay the repo growing commit by commit once the city is built. Files touched by the current commit flash white. Because it spends GitHub API requests, ticking it opens a warning showing how many requests you have left and lets you choose how many commits to read.
 - **Import lines:** arcs between files that import each other (JavaScript, TypeScript, Python).
 - **Compare:** put two repos, or two branches of one repo, side by side with a diff coloring.
 - **Night mode:** lit windows after dark, plus optional traffic on the busiest folders.
@@ -60,7 +61,7 @@ The app uses GitHub's REST API without a server, so the unauthenticated limit of
 |---|---|
 | Build a city | 1–2 requests |
 | Compare | 1–2 requests |
-| Load history | 1 request per commit read |
+| Load history / time-lapse | 1 request per commit read (you choose 20–200) |
 | Import lines | 0 (reads raw file contents) |
 
 Paste a [personal access token](https://github.com/settings/tokens) into the token box for 5,000 requests per hour and access to your private repos. The token is kept in memory only; it is never stored or put in the URL.

@@ -57,6 +57,44 @@
   #hint { position:fixed; left:50%; transform:translateX(-50%); top:50%; display:none; z-index:7; text-align:center; pointer-events:none;
           background:#000a; padding:10px 16px; border-radius:10px; }
   #help { position:fixed; right:12px; bottom:8px; color:var(--dim); font-size:11.5px; text-align:right; z-index:4; pointer-events:none; }
+  #tlOpt { display:flex; align-items:center; gap:5px; font-size:13px; cursor:pointer; white-space:nowrap; padding:0 4px; }
+
+  /* build loader */
+  #loader { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; z-index:20;
+            background:radial-gradient(ellipse at center, #0b1020ee, #050814f5); opacity:1; transition:opacity .5s; }
+  #loader.hide { opacity:0; pointer-events:none; }
+  .skyline { display:flex; align-items:flex-end; gap:6px; height:70px; margin-bottom:18px; }
+  .skyline i { width:14px; height:16px; border-radius:3px 3px 0 0; background:linear-gradient(#8fb0ff,#5b8cff); animation:rise 1.2s ease-in-out infinite; box-shadow:0 0 14px #5b8cff66; }
+  .skyline i:nth-child(2){animation-delay:.12s} .skyline i:nth-child(3){animation-delay:.24s} .skyline i:nth-child(4){animation-delay:.36s}
+  .skyline i:nth-child(5){animation-delay:.48s} .skyline i:nth-child(6){animation-delay:.6s} .skyline i:nth-child(7){animation-delay:.72s}
+  @keyframes rise { 0%,100%{height:14px; opacity:.6} 50%{height:66px; opacity:1} }
+  #loaderTitle { font-size:17px; font-weight:600; margin-bottom:12px; }
+  #loaderSteps { list-style:none; margin:0; padding:0; min-width:230px; }
+  #loaderSteps li { font-size:13px; color:var(--dim); padding:3px 0 3px 26px; position:relative; }
+  #loaderSteps li::before { content:'○'; position:absolute; left:4px; }
+  #loaderSteps li.active { color:var(--txt); }
+  #loaderSteps li.active::before { content:'◐'; color:var(--acc); animation:spin 1s linear infinite; }
+  #loaderSteps li.done { color:#8fd9a8; }
+  #loaderSteps li.done::before { content:'✓'; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* progress pill */
+  #progress { position:fixed; left:50%; transform:translateX(-50%); display:none; z-index:6; padding:8px 14px; min-width:240px; text-align:center; }
+  #progText { font-size:12.5px; margin-bottom:5px; }
+  #progBar { height:5px; border-radius:3px; background:#232b4d; overflow:hidden; }
+  #progBar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#5b8cff,#4dffb0); }
+
+  /* warning dialog */
+  #modal { position:fixed; inset:0; background:#02040acc; display:none; align-items:center; justify-content:center; z-index:30; padding:16px; }
+  #modal.open { display:flex; }
+  #modalBox { width:min(500px,100%); max-height:90vh; overflow:auto; padding:18px 20px; }
+  #modalBox h2 { margin:0 0 6px; font-size:17px; }
+  #modalBox ul { margin:10px 0; padding-left:20px; font-size:13px; }
+  #modalBox li { margin:6px 0; }
+  #modalBox .warn { color:#ffd27a; }
+  #modalBox .bad { color:#ff8a8a; }
+  #modalBox .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+
   body.embed #bar, body.embed #panel, body.embed #panelToggle, body.embed #help { display:none !important; }
   #embedlink { display:none; position:fixed; top:10px; left:10px; z-index:9; }
   body.embed #embedlink { display:block; }
@@ -73,6 +111,7 @@
   <input id="repo" placeholder="Paste a GitHub repo link, e.g. https://github.com/facebook/react" autocomplete="off">
   <input id="token" type="password" placeholder="GitHub token (optional)" autocomplete="off" title="Only needed for rate limits or your private repos. Never stored.">
   <button id="go">Build city</button>
+  <label id="tlOpt" title="Replay the repo growing commit by commit after the city is built"><input type="checkbox" id="optTl"> <span id="optTlText">⏱ Time-lapse</span></label>
   <div id="searchwrap">
     <input id="search" placeholder="Search files & folders… ( / )" autocomplete="off" disabled>
     <div id="results"></div>
@@ -133,6 +172,14 @@
   <div class="btns"><button id="shot" class="alt">📸 PNG</button><button id="copyLink" class="alt">🔗 Copy link</button><button id="embed" class="alt">&lt;/&gt; Embed</button></div>
   <textarea id="embedBox" readonly style="display:none"></textarea>
 </div>
+
+<div id="loader">
+  <div class="skyline"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="loaderTitle">Surveying…</div>
+  <ul id="loaderSteps"></ul>
+</div>
+<div id="progress" class="box"><div id="progText"></div><div id="progBar"><i></i></div></div>
+<div id="modal"><div id="modalBox" class="box"></div></div>
 
 <div id="side" class="box"></div>
 <div id="card" class="box"></div>
