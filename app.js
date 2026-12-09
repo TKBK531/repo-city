@@ -623,14 +623,20 @@ function pick(ev) {
 function setHover(hit) {
   const key = hit && hit.type === 'file' ? hit : null;
   if (hovered && key && hovered.city === key.city && hovered.i === key.i) return;
-  if (hovered && hovered.city.buildings && hovered.city.colArr[hovered.i]) {
-    hovered.city.buildings.setColorAt(hovered.i, hovered.city.colArr[hovered.i]);
-    hovered.city.buildings.instanceColor.needsUpdate = true;
-  }
+  if (hovered && hovered.city.buildings && hovered.city.colArr[hovered.i]) paintHover(hovered.city, hovered.i, false);
   hovered = key;
-  if (key) {
-    key.city.buildings.setColorAt(key.i, key.city.colArr[key.i].clone().lerp(C(0xffffff), 0.55));
-    key.city.buildings.instanceColor.needsUpdate = true;
+  if (key) paintHover(key.city, key.i, true);
+}
+
+// colors a building and its rooftop crown together so the whole thing lights up
+function paintHover(city, i, on) {
+  const base = city.colArr[i], f = city.files[i];
+  const c = on ? base.clone().lerp(C(0xffffff), 0.55) : base;
+  city.buildings.setColorAt(i, c);
+  city.buildings.instanceColor.needsUpdate = true;
+  if (f && f.crownIdx !== undefined && city.crowns && city.crowns.instanceColor) {
+    city.crowns.setColorAt(f.crownIdx, on ? c : base.clone().multiplyScalar(0.85));
+    city.crowns.instanceColor.needsUpdate = true;
   }
 }
 
