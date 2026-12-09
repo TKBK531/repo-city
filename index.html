@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo City — see any GitHub repo as a 3D city</title>
+<style>
+  :root { --bg:#0b1020; --panel:#141a2eEE; --line:#2a3358; --txt:#e6e9f5; --dim:#8d96b8; --acc:#5b8cff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font:14px/1.4 system-ui,Segoe UI,sans-serif; overflow:hidden; }
+  #scene { position:fixed; inset:0; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; backdrop-filter:blur(8px); }
+  #bar { position:fixed; top:12px; left:12px; right:12px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; padding:10px; z-index:5; }
+  #bar h1 { font-size:16px; margin:0 8px 0 4px; white-space:nowrap; }
+  input, select, textarea { background:#0d1226; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+  select { padding:6px; }
+  #repo { flex:1 1 300px; min-width:180px; }
+  #token { width:160px; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; }
+  button.alt { background:#27305a; }
+  button:disabled { opacity:.5; cursor:wait; }
+  #status { color:var(--dim); font-size:13px; flex-basis:100%; }
+  #status.err { color:#ff8a8a; }
+  #searchwrap { position:relative; }
+  #search { width:210px; }
+  #results { position:absolute; top:100%; left:0; width:430px; max-width:90vw; margin-top:6px; background:#0d1226; border:1px solid var(--line);
+             border-radius:10px; overflow:hidden; display:none; z-index:8; }
+  #results div { padding:6px 10px; font-size:12px; cursor:pointer; display:flex; justify-content:space-between; gap:10px; }
+  #results div span:first-child { word-break:break-all; }
+  #results div:hover, #results div.on { background:#1d2750; }
+
+  #panelToggle { position:fixed; right:12px; z-index:6; }
+  #panel { position:fixed; right:12px; width:270px; overflow:auto; padding:6px 12px 12px; z-index:5; display:none; }
+  #panel.open { display:block; }
+  #panel h3 { margin:12px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  #panel label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:5px 0; font-size:13px; }
+  #panel label.chk { justify-content:flex-start; }
+  #panel .btns { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  #panel input[type=range] { width:100%; padding:0; }
+  #panel input[type=number] { width:70px; }
+  #panel input[type=text] { width:100%; }
+  #panel textarea { width:100%; height:64px; font-size:11px; resize:vertical; }
+  .note { color:var(--dim); font-size:11.5px; margin:2px 0 4px; }
+
+  #side { position:fixed; left:12px; bottom:12px; width:260px; max-height:48vh; overflow:auto; padding:12px; display:none; z-index:5; }
+  #side h2 { margin:8px 0 2px; font-size:14px; }
+  #side h2:first-child { margin-top:0; }
+  #side .row { display:flex; align-items:center; gap:8px; font-size:12px; margin:3px 0; }
+  .sw { width:12px; height:12px; border-radius:3px; flex:none; }
+  .dim { color:var(--dim); font-size:12px; }
+  #card { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; width:min(440px,92vw); padding:12px 14px; display:none; z-index:6; }
+  #card .x { position:absolute; top:6px; right:6px; background:transparent; padding:2px 8px; color:var(--dim); }
+  #card h4 { margin:0 24px 4px 0; word-break:break-all; font-size:14px; }
+  #card a { color:#8fb0ff; }
+  #tip { position:fixed; pointer-events:none; background:#000c; border:1px solid var(--line); border-radius:8px; padding:6px 9px;
+         font-size:12px; display:none; z-index:7; max-width:360px; word-break:break-all; }
+  #hint { position:fixed; left:50%; transform:translateX(-50%); top:50%; display:none; z-index:7; text-align:center; pointer-events:none;
+          background:#000a; padding:10px 16px; border-radius:10px; }
+  #help { position:fixed; right:12px; bottom:8px; color:var(--dim); font-size:11.5px; text-align:right; z-index:4; pointer-events:none; }
+  body.embed #bar, body.embed #panel, body.embed #panelToggle, body.embed #help { display:none !important; }
+  #embedlink { display:none; position:fixed; top:10px; left:10px; z-index:9; }
+  body.embed #embedlink { display:block; }
+  #embedlink a { color:#fff; background:#000a; border:1px solid var(--line); padding:6px 10px; border-radius:8px; text-decoration:none; font-size:12px; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="embedlink"><a id="embedA" target="_blank" rel="noopener">🏙️ Open in Repo City</a></div>
+
+<div id="bar" class="box">
+  <h1>🏙️ Repo City</h1>
+  <input id="repo" placeholder="Paste a GitHub repo link, e.g. https://github.com/facebook/react" autocomplete="off">
+  <input id="token" type="password" placeholder="GitHub token (optional)" autocomplete="off" title="Only needed for rate limits or your private repos. Never stored.">
+  <button id="go">Build city</button>
+  <div id="searchwrap">
+    <input id="search" placeholder="Search files & folders… ( / )" autocomplete="off" disabled>
+    <div id="results"></div>
+  </div>
+  <div id="status">Taller buildings = bigger files. Each district = a folder. Colors = file type.</div>
+</div>
+
+<button id="panelToggle" class="alt">⚙ Controls</button>
+<div id="panel" class="box">
+  <h3>Look</h3>
+  <label>Color by
+    <select id="colorMode">
+      <option value="type">File type</option>
+      <option value="folder">Top-level folder</option>
+      <option value="size">File size</option>
+      <option value="test">Tests vs source</option>
+      <option value="age">Age (needs history)</option>
+      <option value="author">Author (needs history)</option>
+      <option value="diff">Diff (needs compare)</option>
+    </select></label>
+  <label>Height by
+    <select id="heightMode"><option value="size">File size</option><option value="churn">Churn (needs history)</option></select></label>
+  <label>Layout
+    <select id="layoutMode"><option value="treemap">Treemap (by size)</option><option value="ordered">A–Z rows</option></select></label>
+  <label class="chk"><input type="checkbox" id="night"> Night mode (lit windows)</label>
+  <label class="chk"><input type="checkbox" id="traffic"> Traffic on busy folders</label>
+
+  <h3>Filters</h3>
+  <label class="chk"><input type="checkbox" id="fLock"> Hide lockfiles</label>
+  <label class="chk"><input type="checkbox" id="fMedia"> Hide images, fonts &amp; archives</label>
+  <label class="chk"><input type="checkbox" id="fVendor"> Hide vendored / build folders</label>
+  <label class="chk"><input type="checkbox" id="fTests"> Hide tests</label>
+  <label>Only language <select id="fLang"><option value="all">All</option></select></label>
+
+  <h3>History</h3>
+  <label>Commits to read <input type="number" id="commitCount" value="40" min="5" max="300"></label>
+  <div class="note">Each commit costs 1 API call (60/hr without a token).</div>
+  <div class="btns"><button id="loadHist">Load history</button></div>
+  <div class="note" id="histStatus">Unlocks churn, age, author colors and the time-lapse.</div>
+  <label>Time-lapse <button id="tlPlay" class="alt" disabled>▶ Play</button></label>
+  <input type="range" id="tlSlider" min="0" max="0" value="0" disabled>
+  <div class="note" id="tlLabel"></div>
+
+  <h3>Connections</h3>
+  <div class="btns"><button id="loadImports">Load import lines</button></div>
+  <label class="chk"><input type="checkbox" id="showLines" checked> Show lines</label>
+  <div class="note" id="impStatus">JS / TS / Python. Reads file contents, no API quota used.</div>
+
+  <h3>Compare</h3>
+  <input type="text" id="compare" placeholder="owner/repo or owner/repo@branch">
+  <div class="btns"><button id="addCompare">Add side by side</button><button id="clearCompare" class="alt">Remove</button></div>
+  <div class="note">Same repo + another branch gives a branch diff.</div>
+
+  <h3>Explore</h3>
+  <div class="btns"><button id="walk" class="alt">🚶 Fly through</button><button id="reset" class="alt">Reset view</button></div>
+
+  <h3>Share</h3>
+  <div class="btns"><button id="shot" class="alt">📸 PNG</button><button id="copyLink" class="alt">🔗 Copy link</button><button id="embed" class="alt">&lt;/&gt; Embed</button></div>
+  <textarea id="embedBox" readonly style="display:none"></textarea>
+</div>
+
+<div id="side" class="box"></div>
+<div id="card" class="box"></div>
+<div id="tip"></div>
+<div id="hint"></div>
+<div id="help">Drag: rotate · Right-drag: pan · Scroll: zoom · Click a building or district</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
