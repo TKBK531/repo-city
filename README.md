@@ -28,7 +28,9 @@ Hover for a name, click a building for details and a link to the file, click a d
 - **Time-lapse:** tick **⏱ Time-lapse** next to *Build city* to replay the repo growing commit by commit once the city is built. Files touched by the current commit flash white. Because it spends GitHub API requests, ticking it opens a warning showing how many requests you have left and lets you choose how many commits to read.
 - **Import lines:** arcs between files that import each other (JavaScript, TypeScript, Python).
 - **Compare:** put two repos, or two branches of one repo, side by side with a diff coloring.
-- **Night mode:** lit windows after dark, plus optional traffic on the busiest folders.
+- **Roads and lots:** every file sits on a sidewalk lot, streets run between lots and districts, and busy roads get dashed lane markings.
+- **Realistic buildings:** footprints stay close to square (no needles or planks), very tall towers need a wide base, wide buildings get a stepped crown, and walls have glass panes.
+- **Night mode:** the sky and lights fade smoothly between day and night while the windows light up; optional traffic runs on the busiest folders.
 - **Fly-through:** first-person mode with `WASD`, mouse look, `Space`/`C` for up and down, `Shift` to go faster.
 - **Share:** download a PNG, copy a link, or copy an iframe plus README badge.
 

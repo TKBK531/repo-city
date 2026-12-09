@@ -127,7 +127,7 @@ export function layoutTree(root, size, mode) {
       squarify(items, inner.x, inner.y, inner.w, inner.h);
       for (const it of items) it.node.rect = it.rect;
     }
-    for (const k of node.kids) go(k, k.rect, depth + 1);
+    for (const k of node.kids) { k.parent = node; go(k, k.rect, depth + 1); }
   })(root, { x: 0, y: 0, w: size, h: size }, 0);
   return out;
 }

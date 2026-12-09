@@ -8,6 +8,7 @@ const $ = (id) => document.getElementById(id);
 const CITY = 200;        // city side length (world units)
 const GAP = 70;          // space between side-by-side cities
 const PLATE_H = 0.25;
+const SLAB = 0.06;       // sidewalk slab under each building
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 /* ---------- tiny helpers ---------- */
@@ -85,7 +86,8 @@ scene.add(ground);
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const pMat = new THREE.MeshStandardMaterial({ roughness: 0.95 });
 const bMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.1 });
-const nightU = { value: 0 };
+const slabMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+const nightU = { value: 0 };   // 0 = day, 1 = night (blended smoothly)
 // Procedural lit windows (world-space grid, side faces only), switched by the night uniform.
 bMat.onBeforeCompile = (sh) => {
   sh.uniforms.uNight = nightU;
@@ -101,25 +103,42 @@ bMat.onBeforeCompile = (sh) => {
     .replace('#include <common>', `#include <common>
       uniform float uNight; varying vec3 vWP; varying float vSide;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (uNight > 0.5 && vSide > 0.5) {
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float winM = 0.0, winOn = 0.0;
+      if (vSide > 0.5) {   // glass panes on the walls, dark by day
         vec2 g = vec2(vWP.x + vWP.z, vWP.y) * vec2(1.1, 0.9);
         vec2 id = floor(g); vec2 f = fract(g);
-        float on = step(0.55, h21(id));
-        float win = step(0.2, f.x) * step(f.x, 0.8) * step(0.25, f.y) * step(f.y, 0.75);
-        totalEmissiveRadiance += vec3(1.0, 0.82, 0.45) * on * win * 0.9;
-      }`);
+        winOn = step(0.55, h21(id));
+        winM = step(0.2, f.x) * step(f.x, 0.8) * step(0.25, f.y) * step(f.y, 0.75);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.4 + vec3(0.015, 0.03, 0.06), winM * 0.85);
+      }`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(1.0, 0.82, 0.45) * winOn * winM * uNight * 0.9;`);
 };
 bMat.customProgramCacheKey = () => 'repocity-windows';
 
-function applyTheme() {
-  const n = S.night;
-  const bg = C(n ? 0x050814 : 0x8fb6ea);
-  scene.background = bg; scene.fog.color.copy(bg);
-  ground.material.color.set(n ? 0x0a0f22 : 0x2b3658);
-  hemi.color.set(n ? 0x6677aa : 0xdbe8ff); hemi.groundColor.set(n ? 0x10142a : 0x3a4468); hemi.intensity = n ? 0.4 : 1.0;
-  sun.color.set(n ? 0x8fa8ff : 0xffffff); sun.intensity = n ? 0.4 : 1.6;
-  nightU.value = n ? 1 : 0;
+const THEME = {
+  day:   { bg: C(0x8fb6ea), ground: C(0x2b3658), sky: C(0xdbe8ff), gnd: C(0x3a4468), hi: 1.0, sunC: C(0xffffff), si: 1.6 },
+  night: { bg: C(0x060a1a), ground: C(0x0e1530), sky: C(0x8fa0d8), gnd: C(0x232a52), hi: 1.0, sunC: C(0xa8bcff), si: 0.75 },
+};
+let themeT = 0;   // 0 = day … 1 = night
+function mixTheme(t) {
+  const a = THEME.day, b = THEME.night, e = t * t * (3 - 2 * t);
+  if (!scene.background) scene.background = new THREE.Color();
+  scene.background.copy(a.bg).lerp(b.bg, e); scene.fog.color.copy(scene.background);
+  ground.material.color.copy(a.ground).lerp(b.ground, e);
+  hemi.color.copy(a.sky).lerp(b.sky, e); hemi.groundColor.copy(a.gnd).lerp(b.gnd, e);
+  hemi.intensity = a.hi + (b.hi - a.hi) * e;
+  sun.color.copy(a.sunC).lerp(b.sunC, e); sun.intensity = a.si + (b.si - a.si) * e;
+  nightU.value = e;   // windows fade on/off with the same curve
+}
+function applyTheme(instant = false) { if (instant) { themeT = S.night ? 1 : 0; mixTheme(themeT); } }
+function stepTheme(dt) {   // glide toward the chosen theme over ~1.6 s
+  const target = S.night ? 1 : 0;
+  if (themeT === target) return;
+  const d = dt / 1.6;
+  themeT = themeT < target ? Math.min(themeT + d, target) : Math.max(themeT - d, target);
+  mixTheme(themeT);
 }
 
 function updateSun() {
@@ -168,8 +187,10 @@ function disposeCityMesh(city) {
 }
 
 function heightOf(f) {
-  if (S.height === 'churn') return 0.6 + Math.sqrt(f.churn || 0) * 5;
-  return 0.6 + Math.log2(f.size + 1) * 0.85 * (f.size > 0 ? 1 : 0.2);
+  const h = S.height === 'churn' ? 0.6 + Math.sqrt(f.churn || 0) * 5 : 0.6 + Math.log2(f.size + 1) * 0.85 * (f.size > 0 ? 1 : 0.2);
+  // Slenderness limit: a tall tower needs a wide base. Past the limit extra height is compressed (order is kept).
+  const cap = 6 * Math.min(f.w, f.d) + 2;
+  return h <= cap ? h : cap + (h - cap) * 0.25;
 }
 const isVisible = (city, f) => !(tl.active && city === cities[0] && city.history && (f.appear ?? -1) >= tl.k);
 
@@ -212,24 +233,40 @@ function buildCityMesh(city, quick = false) {
 
   const plates = new THREE.InstancedMesh(boxGeo, pMat, out.dirs.length);
   plates.receiveShadow = true; plates.frustumCulled = false;
-  const maxDepth = Math.max(...out.dirs.map((d) => d.depth), 1);
-  out.dirs.forEach((d, i) => {
-    plates.setColorAt(i, new THREE.Color().setHSL(0.62, 0.35, 0.13 + (d.depth / maxDepth) * 0.2));
+  out.dirs.forEach((d, i) => {   // asphalt, a touch lighter per nesting level so districts read as raised blocks
+    plates.setColorAt(i, new THREE.Color().setHSL(0.62, 0.12, 0.085 + Math.min(d.depth, 6) * 0.018));
   });
   city.plates = plates;
 
+  // Every file gets a lot: the gap between lots is the road, a sidewalk slab fills the lot, the building stands on it.
   const b = new THREE.InstancedMesh(boxGeo, bMat, Math.max(out.files.length, 1));
   b.count = out.files.length;
   b.castShadow = b.receiveShadow = true; b.frustumCulled = false;
-  out.files.forEach((f) => {
+  const slabs = new THREE.InstancedMesh(boxGeo, slabMat, Math.max(out.files.length, 1));
+  slabs.count = out.files.length; slabs.receiveShadow = true; slabs.frustumCulled = false;
+  const MAX_ASPECT = 1.6;
+  out.files.forEach((f, i) => {
     const r = f.rect;
-    const mg = Math.min(r.w, r.h) * 0.12;
-    f.w = Math.max(r.w - 2 * mg, 0.05); f.d = Math.max(r.h - 2 * mg, 0.05);
+    const road = clamp(Math.min(r.w, r.h) * 0.15, 0.12, 1.1);            // half the road width
+    f.sw = Math.max(r.w - 2 * road, 0.05); f.sd = Math.max(r.h - 2 * road, 0.05);
+    const curb = clamp(Math.min(f.sw, f.sd) * 0.1, 0.04, 0.35);          // sidewalk between slab edge and wall
+    f.w = Math.max(f.sw - 2 * curb, 0.05); f.d = Math.max(f.sd - 2 * curb, 0.05);
+    // No needles or planks: keep the footprint close to square, centered in its lot.
+    if (f.w > f.d * MAX_ASPECT) f.w = f.d * MAX_ASPECT; else if (f.d > f.w * MAX_ASPECT) f.d = f.w * MAX_ASPECT;
     f.cx = r.x + r.w / 2 - off; f.cz = r.y + r.h / 2 - off;
-    f.base = f.depth * PLATE_H;
+    f.base = f.depth * PLATE_H + SLAB;
+    slabs.setColorAt(i, new THREE.Color().setHSL(0.62, 0.08, 0.30 + ((i * 7) % 5) * 0.012));
   });
-  city.buildings = b;
-  g.add(plates, b);
+  city.buildings = b; city.slabs = slabs;
+  // Wide enough buildings get a stepped crown (rooftop block) so skylines are not plain boxes.
+  const crownFiles = out.files.filter((f) => Math.min(f.w, f.d) > 0.7);
+  const crowns = new THREE.InstancedMesh(boxGeo, bMat, Math.max(crownFiles.length, 1));
+  crowns.count = crownFiles.length; crowns.castShadow = crowns.receiveShadow = true; crowns.frustumCulled = false;
+  crownFiles.forEach((f, k) => { f.crownIdx = k; });
+  city.crowns = crowns;
+  city.roadLines = buildRoadLines(out.dirs, off);
+  g.add(plates, slabs, b, crowns);
+  if (city.roadLines) g.add(city.roadLines);
   decorate(city);
 
   // Construction schedule: districts spread out from the center, then buildings rise (nearest first).
@@ -261,6 +298,39 @@ function buildCityMesh(city, quick = false) {
   writePlates(city, now); writeMatrices(city, now); recolor(city); setupCars(city); drawLines(city);
 }
 
+// Dashed center lines on the roads between lots / districts. Each shared edge is drawn once (by the
+// lot on its left or top), and edges on a district's own border are skipped.
+function buildRoadLines(dirs, off) {
+  const pos = [];
+  let segs = 0;
+  const dash = (x1, z1, x2, z2, y) => {
+    const L = Math.hypot(x2 - x1, z2 - z1);
+    if (L < 2.5) return;
+    for (let t = 0; t + 0.9 <= L && segs < 9000; t += 1.6, segs++) {
+      const a = t / L, b = (t + 0.9) / L;
+      pos.push(x1 + (x2 - x1) * a, y, z1 + (z2 - z1) * a, x1 + (x2 - x1) * b, y, z1 + (z2 - z1) * b);
+    }
+  };
+  for (const d of dirs) {
+    if (!d.kids || !d.kids.length) continue;
+    const r = d.rect, ix2 = r.x + r.w - d.pad, iy2 = r.y + r.h - d.pad;
+    for (const k of d.kids) {
+      const kr = k.rect;
+      if (!kr) continue;
+      const y = d.depth * PLATE_H + PLATE_H + (k.dir ? PLATE_H : 0) + 0.02;
+      const right = kr.x + kr.w, bottom = kr.y + kr.h;
+      if (Math.abs(right - ix2) > 0.01) dash(right - off, kr.y - off, right - off, bottom - off, y);
+      if (Math.abs(bottom - iy2) > 0.01) dash(kr.x - off, bottom - off, right - off, bottom - off, y);
+    }
+  }
+  if (!pos.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xe8d9a0, transparent: true, opacity: 0 }));
+  lines.frustumCulled = false;
+  return lines;
+}
+
 const easeBack = (t) => {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
@@ -282,6 +352,19 @@ function writePlates(city, now) {
     P.setMatrixAt(i, _m.compose(_p, _q, _s));
   });
   P.instanceMatrix.needsUpdate = true;
+
+  // sidewalk slabs ride on top of their parent district's (growing) plate
+  const SL = city.slabs;
+  city.files.forEach((f, i) => {
+    const par = f.parent;
+    let g = clamp((now - city.bornAt - par.delay) / par.dur, 0, 1);
+    g = g * g * (3 - 2 * g);
+    const th = Math.max(PLATE_H * g, 0.0001), sl = Math.max(SLAB * g, 0.0001);
+    _p.set(f.cx, par.depth * PLATE_H + th + sl / 2, f.cz);
+    _s.set(f.sw, sl, f.sd);
+    SL.setMatrixAt(i, _m.compose(_p, _q, _s));
+  });
+  SL.instanceMatrix.needsUpdate = true;
 }
 
 function animateCities(now) {
@@ -292,6 +375,7 @@ function animateCities(now) {
     writePlates(c, now); writeMatrices(c, now);
     const op = clamp((now - c.bornAt) / (c.quick ? 350 : 1000) - (c.quick ? 0.3 : 1), 0, 1);
     for (const s of c.labels) s.material.opacity = op;
+    if (c.roadLines) c.roadLines.material.opacity = op * 0.6;
     if (!c.quick && now < c.buildEnd) build = Math.max(build ?? 0, clamp((now - c.bornAt) / (c.buildEnd - c.bornAt), 0, 1));
     if (done) { c.animUntil = 0; c.plates.boundingSphere = null; c.buildings.boundingSphere = null; drawLines(c); }
   }
@@ -299,7 +383,7 @@ function animateCities(now) {
 }
 
 function writeMatrices(city, now = performance.now()) {
-  const b = city.buildings;
+  const b = city.buildings, cr = city.crowns;
   if (!b) return;
   const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3(), q = new THREE.Quaternion();
   city.files.forEach((f, i) => {
@@ -309,11 +393,19 @@ function writeMatrices(city, now = performance.now()) {
     if (vis && !f.wasVis) { f.t0 = now; city.animUntil = Math.max(city.animUntil || 0, now + f.dur + 80); }  // pop in
     f.wasVis = vis;
     const hh = vis ? Math.max(f.h * easeBack((now - f.t0) / f.dur), 0.0001) : 0.0001;
-    p.set(f.cx, f.base + hh / 2, f.cz);
-    s.set(f.w, hh, f.d);
+    const crown = f.crownIdx !== undefined && f.h > 4;   // tall, wide buildings step in at the top
+    const bh = crown ? hh * 0.86 : hh;
+    p.set(f.cx, f.base + bh / 2, f.cz);
+    s.set(f.w, bh, f.d);
     b.setMatrixAt(i, m4.compose(p, q, s));
+    if (f.crownIdx !== undefined) {
+      if (crown) { const ch = hh * 0.14; p.set(f.cx, f.base + bh + ch / 2, f.cz); s.set(f.w * 0.62, ch, f.d * 0.62); }
+      else { p.set(f.cx, f.base, f.cz); s.set(0.0001, 0.0001, 0.0001); }
+      cr.setMatrixAt(f.crownIdx, m4.compose(p, q, s));
+    }
   });
   b.instanceMatrix.needsUpdate = true;
+  cr.instanceMatrix.needsUpdate = true;
   b.boundingSphere = null;
 }
 
@@ -346,8 +438,14 @@ function colorOfFile(city, f) {
 function recolor(city) {
   const b = city.buildings;
   if (!b) return;
-  city.colArr = city.files.map((f, i) => { const c = colorOfFile(city, f); b.setColorAt(i, c); return c; });
+  city.colArr = city.files.map((f, i) => {
+    const c = colorOfFile(city, f);
+    b.setColorAt(i, c);
+    if (f.crownIdx !== undefined) city.crowns.setColorAt(f.crownIdx, c.clone().multiplyScalar(0.85));
+    return c;
+  });
   if (b.instanceColor) b.instanceColor.needsUpdate = true;
+  if (city.crowns.instanceColor) city.crowns.instanceColor.needsUpdate = true;
   hovered = null;
 }
 const recolorAll = () => { cities.forEach(recolor); renderSide(); };
@@ -866,7 +964,7 @@ $('clearCompare').addEventListener('click', clearCompare);
 $('walk').addEventListener('click', enterWalk);
 $('reset').addEventListener('click', () => { fly = null; frameAll(); });
 $('loadHist').addEventListener('click', () => withHistory(() => {}));
-$('night').addEventListener('change', (e) => { S.night = e.target.checked; applyTheme(); syncUrl(); });
+$('night').addEventListener('change', (e) => { S.night = e.target.checked; syncUrl(); });
 $('traffic').addEventListener('change', (e) => { S.traffic = e.target.checked; cities.forEach(setupCars); syncUrl(); });
 $('showLines').addEventListener('change', (e) => { S.showLines = e.target.checked; cities.forEach(drawLines); });
 $('layoutMode').addEventListener('change', (e) => { S.layout = e.target.value; rebuildAll(); syncUrl(); });
@@ -1024,13 +1122,15 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
-applyTheme(); updateSun();
+applyTheme(true); updateSun();
 
 let last = performance.now();
 (function loop(now = performance.now()) {
   requestAnimationFrame(loop);
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const raw = (now - last) / 1000;
+  const dt = Math.min(raw, 0.1);
   last = now;
+  stepTheme(Math.min(raw, 0.5));   // theme glide follows real time, even when frames are slow
   updateFly(now); updateWalk(dt); updateCars(dt); animateCities(now);
   if (!walking) controls.update();
   renderer.render(scene, camera);
@@ -1047,7 +1147,7 @@ let last = performance.now();
   }
   if (qs.get('color') && [...$('colorMode').options].some((o) => o.value === qs.get('color'))) { S.color = qs.get('color'); $('colorMode').value = S.color; }
   if (qs.get('layout') === 'ordered') { S.layout = 'ordered'; $('layoutMode').value = 'ordered'; }
-  if (qs.get('night')) { S.night = true; $('night').checked = true; applyTheme(); }
+  if (qs.get('night')) { S.night = true; $('night').checked = true; applyTheme(true); }
   if (qs.get('traffic')) { S.traffic = true; $('traffic').checked = true; }
   if (!qs.get('repo')) return;
   const input = qs.get('ref') ? `${qs.get('repo')}@${qs.get('ref')}` : qs.get('repo');
